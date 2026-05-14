@@ -1,0 +1,1304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAG Assistant</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <style>
+        :root {
+            --bg:#060a12; --bg2:#0c1220; --card:#101828; --card2:#151f34;
+            --border:#1c2d4a; --glow:#243756;
+            --fg:#e4ecf7; --muted:#5e7291;
+            --accent:#f0b429; --accent2:rgba(240,180,41,0.12);
+            --teal:#22c55e; --cyan:#06b6d4; --red:#ef4444; --purple:#a78bfa;
+        }
+        *{margin:0;padding:0;box-sizing:border-box}
+        body{font-family:'Space Grotesk',sans-serif;background:var(--bg);color:var(--fg);min-height:100vh;overflow-x:hidden}
+
+        .atm{position:fixed;inset:0;z-index:0;pointer-events:none}
+        .atm::before{content:'';position:absolute;top:-20%;left:15%;width:50%;height:55%;background:radial-gradient(ellipse,rgba(240,180,41,0.04)0%,transparent 70%);animation:drift 24s ease-in-out infinite}
+        .atm::after{content:'';position:absolute;bottom:-15%;right:5%;width:40%;height:45%;background:radial-gradient(ellipse,rgba(6,182,212,0.03)0%,transparent 70%);animation:drift 30s ease-in-out infinite reverse}
+        @keyframes drift{0%,100%{transform:translate(0,0) scale(1)}40%{transform:translate(35px,-25px) scale(1.06)}75%{transform:translate(-20px,30px) scale(.95)}}
+
+        .gridbg{position:fixed;inset:0;z-index:0;pointer-events:none;background-image:linear-gradient(rgba(28,45,74,.2)1px,transparent 1px),linear-gradient(90deg,rgba(28,45,74,.2)1px,transparent 1px);background-size:50px 50px;mask-image:radial-gradient(ellipse 70% 50% at 50% 30%,black 10%,transparent 80%)}
+
+        ::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+
+        .crd{background:var(--card);border:1px solid var(--border);border-radius:14px;transition:border-color .3s}
+        .crd:hover{border-color:var(--glow)}
+
+        .sec{display:flex;align-items:center;gap:10px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:1.5px;color:var(--muted);margin-bottom:14px}
+        .sec::after{content:'';flex:1;height:1px;background:var(--border)}
+
+        /* Upload Area */
+        .drop-zone{border:2px dashed var(--border);border-radius:16px;padding:40px 20px;text-align:center;cursor:pointer;transition:all .3s;background:var(--card)}
+        .drop-zone:hover,.drop-zone.drag-over{border-color:var(--accent);background:var(--accent2)}
+        .drop-zone.drag-over{transform:scale(1.01)}
+
+        /* Pipeline Steps */
+        .pipe-step{display:flex;flex-direction:column;align-items:center;gap:6px;position:relative;flex:1}
+        .pipe-step .pipe-icon{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:15px;background:var(--card);border:1px solid var(--border);transition:all .4s;color:var(--muted)}
+        .pipe-step.active .pipe-icon{border-color:var(--accent);color:var(--accent);box-shadow:0 0 16px rgba(240,180,41,.2);animation:pPulse 1.5s infinite}
+        .pipe-step.done .pipe-icon{border-color:var(--teal);color:var(--teal);background:rgba(34,197,94,.1)}
+        .pipe-step .pipe-label{font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);text-align:center}
+        .pipe-step.active .pipe-label{color:var(--accent)}
+        .pipe-step.done .pipe-label{color:var(--teal)}
+        @keyframes pPulse{0%,100%{box-shadow:0 0 0 0 rgba(240,180,41,.25)}50%{box-shadow:0 0 14px 4px rgba(240,180,41,.12)}}
+
+        .pipe-line{flex:.5;height:2px;background:var(--border);margin-top:-20px;transition:background .4s}
+        .pipe-line.done{background:var(--teal)}
+
+        /* Chunk Tags */
+        .chunk-tag{display:inline-block;font-size:10px;padding:2px 7px;border-radius:5px;margin:2px;background:rgba(240,180,41,.1);color:var(--accent);border:1px solid rgba(240,180,41,.2)}
+
+        /* Result Highlight */
+        .hl{background:rgba(240,180,41,.18);padding:1px 4px;border-radius:3px;color:var(--accent);font-weight:600}
+
+        /* File Card */
+        .file-card{border:1px solid var(--border);border-radius:12px;background:var(--card2);overflow:hidden;transition:all .3s;animation:slideUp .35s ease-out both}
+        .file-card:hover{border-color:var(--glow)}
+        @keyframes slideUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+
+        .file-content{max-height:0;overflow:hidden;transition:max-height .5s ease}
+        .file-content.open{max-height:600px;overflow-y:auto}
+
+        /* Log Line */
+        .logln{font-family:'JetBrains Mono',monospace;font-size:11px;line-height:1.8;padding:3px 10px;border-left:3px solid var(--border);animation:logIn .25s ease-out}
+        .logln.l-info{border-left-color:var(--muted)}.logln.l-proc{border-left-color:var(--accent)}.logln.l-store{border-left-color:var(--teal)}.logln.l-search{border-left-color:var(--cyan)}.logln.l-ans{border-left-color:var(--purple)}.logln.l-err{border-left-color:var(--red)}
+        @keyframes logIn{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:translateX(0)}}
+
+        /* Toast */
+        .tbox{position:fixed;top:14px;right:14px;z-index:9999;display:flex;flex-direction:column;gap:6px}
+        .titem{padding:10px 18px;border-radius:10px;background:var(--card2);border:1px solid var(--border);font-size:12px;box-shadow:0 8px 36px rgba(0,0,0,.5);animation:tIn .3s ease-out;display:flex;align-items:center;gap:8px}
+        .titem.out{animation:tOut .3s ease-in forwards}
+        @keyframes tIn{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:translateX(0)}}
+        @keyframes tOut{from{opacity:1;transform:translateX(0)}to{opacity:0;transform:translateX(24px)}}
+
+        .field{width:100%;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px 14px;color:var(--fg);font-family:'Space Grotesk',sans-serif;font-size:14px;transition:border-color .2s,box-shadow .2s}
+        .field:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent2)}
+        .field::placeholder{color:var(--muted)}
+
+        .btn-go{background:var(--accent);color:var(--bg);font-weight:700;padding:10px 20px;border-radius:10px;border:none;cursor:pointer;font-family:'Space Grotesk',sans-serif;font-size:14px;transition:all .2s;display:inline-flex;align-items:center;gap:6px}
+        .btn-go:hover{background:#d9a225;transform:translateY(-1px);box-shadow:0 4px 18px rgba(240,180,41,.25)}
+        .btn-go:disabled{opacity:.4;cursor:not-allowed;transform:none;box-shadow:none}
+
+        .btn-o{background:transparent;color:var(--fg);font-weight:500;padding:8px 14px;border-radius:8px;border:1px solid var(--border);cursor:pointer;font-family:'Space Grotesk',sans-serif;font-size:12px;transition:all .2s;display:inline-flex;align-items:center;gap:5px}
+        .btn-o:hover{border-color:var(--accent);color:var(--accent);background:var(--accent2)}
+
+        /* Relevance bar */
+        .rel-bar{height:4px;border-radius:2px;background:var(--border);overflow:hidden}
+        .rel-fill{height:100%;border-radius:2px;transition:width .5s ease}
+
+        /* Responsive */
+        @media(max-width:1100px){.mgrid{grid-template-columns:1fr!important}}
+        @media(max-width:640px){.sgrid{grid-template-columns:repeat(2,1fr)!important}}
+        @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+    </style>
+</head>
+<body>
+<div class="atm"></div>
+<div class="gridbg"></div>
+<div class="tbox" id="tbox"></div>
+
+<div style="position:relative;z-index:1">
+
+<!-- HEADER -->
+<header style="border-bottom:1px solid var(--border);background:rgba(6,10,18,.9);backdrop-filter:blur(14px);position:sticky;top:0;z-index:50">
+    <div style="max-width:1440px;margin:0 auto;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+        <div style="display:flex;align-items:center;gap:12px">
+            <div style="width:40px;height:40px;border-radius:12px;background:var(--accent2);display:flex;align-items:center;justify-content:center">
+                <i class="fas fa-book-open-reader" style="color:var(--accent);font-size:17px"></i>
+            </div>
+            <div>
+                <h1 style="font-size:19px;font-weight:800;letter-spacing:-.5px">RAG Assistant</h1>
+                <p style="font-size:10px;color:var(--muted)">Upload Documents &middot; Vector Store &middot; Contextual Answers</p>
+            </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px">
+            <div id="ragStatus" style="display:flex;align-items:center;gap:6px;padding:4px 12px;border-radius:20px;background:var(--accent2);font-size:11px;font-weight:600;color:var(--accent)">
+                <span style="width:6px;height:6px;border-radius:50%;background:var(--accent)"></span> Ready
+            </div>
+            <button class="btn-o" onclick="resetAll()" style="padding:6px 10px;font-size:11px"><i class="fas fa-rotate-right"></i> Reset</button>
+        </div>
+    </div>
+</header>
+
+<!-- STATS -->
+<section style="max-width:1440px;margin:0 auto;padding:14px 24px 0">
+    <div class="sgrid" style="display:grid;grid-template-columns:repeat(5,1fr);gap:10px" id="statsBar"></div>
+</section>
+
+<!-- PIPELINE -->
+<section style="max-width:1440px;margin:0 auto;padding:14px 24px 0">
+    <div class="crd" style="padding:18px 24px">
+        <div style="display:flex;align-items:center;gap:0;justify-content:center" id="pipelineBar">
+            <!-- Pipeline steps injected by JS -->
+        </div>
+    </div>
+</section>
+
+<!-- MAIN -->
+<main style="max-width:1440px;margin:0 auto;padding:14px 24px 48px">
+<div class="mgrid" style="display:grid;grid-template-columns:1fr 440px;gap:14px">
+
+<!-- LEFT COL -->
+<div style="display:flex;flex-direction:column;gap:14px">
+
+    <!-- UPLOAD -->
+    <section class="crd" style="padding:20px">
+        <div class="sec"><i class="fas fa-cloud-arrow-up" style="color:var(--accent)"></i><span>Upload Documents</span></div>
+        <div class="drop-zone" id="dropZone" onclick="document.getElementById('fileInput').click()" role="button" aria-label="Upload documents">
+            <input type="file" id="fileInput" multiple accept=".txt,.md,.csv,.pdf" style="display:none" onchange="handleFiles(this.files)">
+            <i class="fas fa-file-arrow-up" style="font-size:32px;color:var(--accent);margin-bottom:10px;display:block;opacity:.6"></i>
+            <p style="font-weight:600;margin-bottom:4px">Drop files here or click to browse</p>
+            <p style="font-size:12px;color:var(--muted)">Supports TXT, MD, CSV, PDF</p>
+        </div>
+        <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <span style="font-size:11px;color:var(--muted);font-weight:500">Quick Add:</span>
+            <button class="btn-o" onclick="addSample('ai')" style="font-size:10px;padding:5px 10px"><i class="fas fa-robot" style="color:var(--accent)"></i> AI Article</button>
+            <button class="btn-o" onclick="addSample('climate')" style="font-size:10px;padding:5px 10px"><i class="fas fa-cloud-sun" style="color:var(--cyan)"></i> Climate Article</button>
+            <button class="btn-o" onclick="addSample('space')" style="font-size:10px;padding:5px 10px"><i class="fas fa-rocket" style="color:var(--purple)"></i> Space Article</button>
+        </div>
+        <!-- Paste text area -->
+        <div style="margin-top:12px">
+            <textarea class="field" id="pasteArea" rows="3" placeholder="Or paste text directly and click Add..." style="resize:vertical;font-size:13px"></textarea>
+            <button class="btn-o" onclick="addPastedText()" style="margin-top:6px;width:100%;justify-content:center"><i class="fas fa-paste"></i> Add Pasted Text as Document</button>
+        </div>
+    </section>
+
+    <!-- DOCUMENT LIBRARY -->
+    <section class="crd" style="padding:20px">
+        <div class="sec"><i class="fas fa-folder-open" style="color:var(--teal)"></i><span>Document Library</span></div>
+        <div id="docLibrary" style="display:flex;flex-direction:column;gap:10px">
+            <div style="text-align:center;padding:30px;color:var(--muted);font-size:13px">
+                <i class="fas fa-folder-plus" style="font-size:24px;margin-bottom:8px;display:block;opacity:.3"></i>
+                No documents uploaded yet
+            </div>
+        </div>
+    </section>
+
+    <!-- VECTOR STORE -->
+    <section class="crd" style="padding:20px">
+        <div class="sec"><i class="fas fa-database" style="color:var(--cyan)"></i><span>Vector Store</span></div>
+        <div id="vectorStoreView" style="display:flex;flex-direction:column;gap:8px">
+            <div style="text-align:center;padding:20px;color:var(--muted);font-size:13px">
+                <i class="fas fa-cubes" style="font-size:24px;margin-bottom:8px;display:block;opacity:.3"></i>
+                Vector store is empty — upload documents to populate
+            </div>
+        </div>
+    </section>
+</div>
+
+<!-- RIGHT COL -->
+<div style="display:flex;flex-direction:column;gap:14px">
+
+    <!-- QUERY -->
+    <section class="crd" style="padding:20px">
+        <div class="sec"><i class="fas fa-magnifying-glass" style="color:var(--accent)"></i><span>Ask a Question</span></div>
+        <div style="display:flex;gap:8px">
+            <input class="field" id="queryInput" placeholder="e.g. What is machine learning?" style="flex:1" aria-label="Search query">
+            <button class="btn-go" id="queryBtn" onclick="runQuery()"><i class="fas fa-search"></i> Search</button>
+        </div>
+        <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap">
+            <button class="btn-o" onclick="setQuery('What is machine learning?')" style="font-size:10px;padding:4px 10px">What is machine learning?</button>
+            <button class="btn-o" onclick="setQuery('How does climate change affect oceans?')" style="font-size:10px;padding:4px 10px">Climate and oceans?</button>
+            <button class="btn-o" onclick="setQuery('What are the goals of Mars exploration?')" style="font-size:10px;padding:4px 10px">Mars exploration goals?</button>
+        </div>
+    </section>
+
+    <!-- RETRIEVED CONTEXT -->
+    <section class="crd" style="padding:20px">
+        <div class="sec"><i class="fas fa-puzzle-piece" style="color:var(--cyan)"></i><span>Retrieved Context</span></div>
+        <div id="retrievedCtx" style="max-height:340px;overflow-y:auto;display:flex;flex-direction:column;gap:8px">
+            <div style="text-align:center;padding:20px;color:var(--muted);font-size:13px">
+                <i class="fas fa-puzzle-piece" style="font-size:22px;margin-bottom:6px;display:block;opacity:.3"></i>
+                Ask a question to retrieve relevant context
+            </div>
+        </div>
+    </section>
+
+    <!-- ANSWER -->
+    <section class="crd" style="padding:20px">
+        <div class="sec"><i class="fas fa-message" style="color:var(--purple)"></i><span>Contextual Answer</span></div>
+        <div id="answerBox" style="min-height:80px">
+            <div style="text-align:center;padding:20px;color:var(--muted);font-size:13px">
+                <i class="fas fa-lightbulb" style="font-size:22px;margin-bottom:6px;display:block;opacity:.3"></i>
+                Answer will appear here after search
+            </div>
+        </div>
+    </section>
+
+    <!-- LOGS -->
+    <section class="crd" style="padding:16px;flex:1;display:flex;flex-direction:column">
+        <div class="sec"><i class="fas fa-terminal" style="color:var(--muted)"></i><span>Processing Log</span></div>
+        <div id="logBox" style="flex:1;max-height:260px;overflow-y:auto;background:var(--bg);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:1px">
+            <div class="logln l-info"><span style="color:var(--muted)">[SYS]</span> RAG Assistant initialized. Upload documents to begin.</div>
+        </div>
+    </section>
+</div>
+
+</div>
+</main>
+</div>
+
+<script>
+// PDF.js worker setup
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+// ======================================================
+// STEP 1: SPARSE VECTOR CLASS
+// TF-IDF vectors ko efficiently store karne ke liye
+// Sirf non-zero values store karta hai
+// ======================================================
+class SparseVector {
+    constructor() { this.entries = new Map(); }
+    set(i, v) { if (v !== 0) this.entries.set(i, v); }
+    get(i) { return this.entries.get(i) || 0; }
+    dot(other) {
+        let s = 0;
+        for (const [i, v] of this.entries) s += v * other.get(i);
+        return s;
+    }
+    mag() {
+        let s = 0;
+        for (const v of this.entries.values()) s += v * v;
+        return Math.sqrt(s);
+    }
+    // Top N terms aur unki values return karo
+    topN(n) {
+        return [...this.entries.entries()].sort((a, b) => b[1] - a[1]).slice(0, n);
+    }
+}
+
+function cosineSim(a, b) {
+    const ma = a.mag(), mb = b.mag();
+    if (ma === 0 || mb === 0) return 0;
+    return a.dot(b) / (ma * mb);
+}
+
+// ======================================================
+// STEP 2: DOCUMENT PROCESSOR
+// Files ko parse karta hai, text extract karta hai,
+// aur chunks mein split karta hai
+// ======================================================
+class DocumentProcessor {
+    constructor() { this.stopWords = new Set(this.getStopWords()); }
+
+    // File ko parse karke text aur metadata return karo
+    async parseFile(file) {
+        const ext = file.name.split('.').pop().toLowerCase();
+        let text = '';
+        try {
+            if (ext === 'pdf') {
+                text = await this.parsePDF(file);
+            } else {
+                text = await this.readText(file);
+            }
+        } catch (e) {
+            throw new Error(`Failed to parse ${file.name}: ${e.message}`);
+        }
+        return {
+            id: 'doc_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+            name: file.name,
+            type: ext,
+            size: file.size,
+            text: text.trim(),
+            addedAt: Date.now()
+        };
+    }
+
+    // PDF file se text extract karo (pdf.js use karke)
+    async parsePDF(file) {
+        const buf = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+        let text = '';
+        for (let i = 1; i <= pdf.numPages; i++) {
+            const page = await pdf.getPage(i);
+            const content = await page.getTextContent();
+            text += content.items.map(it => it.str).join(' ') + '\n\n';
+        }
+        return text;
+    }
+
+    // Text file read karo
+    readText(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(new Error('Read error'));
+            reader.readAsText(file);
+        });
+    }
+
+    // Text ko chunks mein split karo
+    // Har chunk 150-250 words ka, with 30 word overlap
+    chunkText(doc, maxWords = 180, overlap = 30) {
+        const text = doc.text;
+        const words = text.split(/\s+/).filter(w => w.length > 0);
+        const chunks = [];
+        let i = 0;
+        let chunkIdx = 0;
+
+        while (i < words.length) {
+            const end = Math.min(i + maxWords, words.length);
+            const chunkWords = words.slice(i, end);
+            const chunkText = chunkWords.join(' ');
+
+            if (chunkText.trim().length > 20) { // Minimum 20 chars
+                chunks.push({
+                    id: `${doc.id}_chunk_${chunkIdx}`,
+                    docId: doc.id,
+                    docName: doc.name,
+                    text: chunkText,
+                    index: chunkIdx,
+                    wordCount: chunkWords.length,
+                    startWord: i,
+                    endWord: end
+                });
+                chunkIdx++;
+            }
+
+            i += maxWords - overlap;
+            if (i >= words.length) break;
+            if (end >= words.length) break;
+        }
+
+        return chunks;
+    }
+
+    // Tokenize: text ko words mein todo, stop words hatao, lowercase karo
+    tokenize(text) {
+        return text.toLowerCase()
+            .replace(/[^a-z0-9\s]/g, ' ')
+            .split(/\s+/)
+            .filter(w => w.length > 1 && !this.stopWords.has(w));
+    }
+
+    getStopWords() {
+        return ['the','be','to','of','and','a','in','that','have','i','it','for','not','on',
+            'with','he','as','you','do','at','this','but','his','by','from','they','we','say',
+            'her','she','or','an','will','my','one','all','would','there','their','what','so',
+            'up','out','if','about','who','get','which','go','me','when','make','can','like',
+            'time','no','just','him','know','take','people','into','year','your','good','some',
+            'could','them','see','other','than','then','now','look','only','come','its','over',
+            'think','also','back','after','use','two','how','our','work','first','well','way',
+            'even','new','want','because','any','these','give','day','most','us','is','are',
+            'was','were','been','being','has','had','did','does','doing','am','very','much',
+            'more','such','each','own','should','may','might','shall','must','need','still'];
+    }
+}
+
+// ======================================================
+// STEP 3: VECTOR STORE
+// TF-IDF vectorization aur cosine similarity search
+// ======================================================
+class VectorStore {
+    constructor() {
+        this.vocabulary = new Map();   // term -> index
+        this.vocabList = [];           // index -> term
+        this.docFreq = new Map();      // term index -> document frequency
+        this.chunks = new Map();       // chunkId -> chunk object
+        this.vectors = new Map();      // chunkId -> SparseVector
+        this.totalDocs = 0;            // number of unique source documents
+        this.docIds = new Set();       // unique doc IDs
+    }
+
+    // Chunks ko store mein add karo
+    addChunks(chunkList) {
+        // Naye doc ID track karo
+        chunkList.forEach(c => {
+            this.chunks.set(c.id, c);
+            if (!this.docIds.has(c.docId)) {
+                this.docIds.add(c.docId);
+                this.totalDocs++;
+            }
+        });
+
+        // Vocabulary build karo naye chunks se
+        this.buildVocabulary();
+        // Document frequency calculate karo
+        this.calcDocFreq();
+        // Sab chunks ke TF-IDF vectors compute karo
+        this.computeAllVectors();
+    }
+
+    // Vocabulary build: sab chunks ke tokens se
+    buildVocabulary() {
+        this.vocabulary.clear();
+        this.vocabList = [];
+        let idx = 0;
+        for (const [, chunk] of this.chunks) {
+            const tokens = processor.tokenize(chunk.text);
+            const unique = new Set(tokens);
+            for (const t of unique) {
+                if (!this.vocabulary.has(t)) {
+                    this.vocabulary.set(t, idx);
+                    this.vocabList.push(t);
+                    idx++;
+                }
+            }
+        }
+    }
+
+    // Document frequency: har term kitne chunks mein aata hai
+    calcDocFreq() {
+        this.docFreq = new Map();
+        for (const [, chunk] of this.chunks) {
+            const tokens = new Set(processor.tokenize(chunk.text));
+            for (const t of tokens) {
+                const tIdx = this.vocabulary.get(t);
+                if (tIdx !== undefined) {
+                    this.docFreq.set(tIdx, (this.docFreq.get(tIdx) || 0) + 1);
+                }
+            }
+        }
+    }
+
+    // Sab chunks ke TF-IDF vectors compute karo
+    computeAllVectors() {
+        this.vectors.clear();
+        for (const [cId, chunk] of this.chunks) {
+            this.vectors.set(cId, this.tfidfVector(chunk.text));
+        }
+    }
+
+    // Text ka TF-IDF sparse vector banao
+    tfidfVector(text) {
+        const tokens = processor.tokenize(text);
+        const tf = new Map(); // term index -> count
+        for (const t of tokens) {
+            const tIdx = this.vocabulary.get(t);
+            if (tIdx !== undefined) {
+                tf.set(tIdx, (tf.get(tIdx) || 0) + 1);
+            }
+        }
+
+        const vec = new SparseVector();
+        const totalTerms = tokens.length || 1;
+        const N = this.chunks.size || 1;
+
+        for (const [tIdx, count] of tf) {
+            const termFreq = count / totalTerms;
+            const df = this.docFreq.get(tIdx) || 1;
+            const idf = Math.log((N + 1) / (df + 1)) + 1; // smoothed IDF
+            vec.set(tIdx, termFreq * idf);
+        }
+
+        return vec;
+    }
+
+    // Query se top-K relevant chunks dhundo
+    search(queryText, topK = 5) {
+        const queryVec = this.tfidfVector(queryText);
+        if (queryVec.mag() === 0) return [];
+
+        const scores = [];
+        for (const [cId, chunkVec] of this.vectors) {
+            const sim = cosineSim(queryVec, chunkVec);
+            if (sim > 0.01) { // Minimum threshold
+                scores.push({ chunkId: cId, score: sim });
+            }
+        }
+
+        scores.sort((a, b) => b.score - a.score);
+        return scores.slice(0, topK).map(s => ({
+            ...this.chunks.get(s.chunkId),
+            score: s.score,
+            topTerms: this.getTopTerms(s.chunkId, 5)
+        }));
+    }
+
+    // Chunk ke top N important terms return karo
+    getTopTerms(chunkId, n) {
+        const vec = this.vectors.get(chunkId);
+        if (!vec) return [];
+        return vec.topN(n).map(([idx, val]) => ({
+            term: this.vocabList[idx],
+            weight: val
+        }));
+    }
+
+    // Stats return karo
+    getStats() {
+        return {
+            totalDocs: this.totalDocs,
+            totalChunks: this.chunks.size,
+            vocabSize: this.vocabulary.size
+        };
+    }
+
+    // Ek document ke sab chunks hatao
+    removeDoc(docId) {
+        for (const [cId, chunk] of this.chunks) {
+            if (chunk.docId === docId) {
+                this.chunks.delete(cId);
+                this.vectors.delete(cId);
+            }
+        }
+        this.docIds.delete(docId);
+        this.totalDocs = this.docIds.size;
+        if (this.chunks.size > 0) {
+            this.buildVocabulary();
+            this.calcDocFreq();
+            this.computeAllVectors();
+        } else {
+            this.vocabulary.clear();
+            this.vocabList = [];
+            this.docFreq.clear();
+        }
+    }
+}
+
+// ======================================================
+// STEP 4: ANSWER GENERATOR
+// Retrieved context se contextual answer banao
+// (Extractive approach — no external LLM needed)
+// ======================================================
+class AnswerGenerator {
+    generate(query, results) {
+        if (results.length === 0) {
+            return {
+                text: 'No relevant information found in the uploaded documents. Try uploading more documents or rephrasing your question.',
+                confidence: 0,
+                sources: []
+            };
+        }
+
+        const queryTokens = new Set(processor.tokenize(query));
+        const allSentences = [];
+
+        // Har result ke text ko sentences mein split karo
+        for (const r of results) {
+            const sentences = r.text.split(/(?<=[.!?])\s+/);
+            for (const sent of sentences) {
+                const sentTokens = processor.tokenize(sent);
+                const overlap = sentTokens.filter(t => queryTokens.has(t)).length;
+                const score = overlap / Math.max(sentTokens.length, 1);
+                allSentences.push({
+                    text: sent.trim(),
+                    relevance: score,
+                    overlap: overlap,
+                    source: r.docName,
+                    chunkIndex: r.index,
+                    chunkScore: r.score
+                });
+            }
+        }
+
+        // Relevance ke hisab se sort karo
+        allSentences.sort((a, b) => b.relevance - a.relevance || b.overlap - a.overlap);
+
+        // Top 5-6 sentences utha ke answer banao
+        const topSents = allSentences.filter(s => s.overlap > 0).slice(0, 6);
+        const usedSources = new Set();
+        const answerParts = [];
+
+        for (const s of topSents) {
+            if (!usedSources.has(s.text)) {
+                usedSources.add(s.text);
+                answerParts.push(s);
+            }
+        }
+
+        if (answerParts.length === 0) {
+            // Fallback: top chunk ka pehla sentence
+            const best = results[0];
+            const firstSent = best.text.split(/(?<=[.!?])\s+/)[0];
+            return {
+                text: firstSent + ' (Source: ' + best.docName + ')',
+                confidence: Math.round(best.score * 60),
+                sources: [{ name: best.docName, score: best.score }]
+            };
+        }
+
+        const answerText = answerParts.map((s, i) =>
+            `${s.text} <span style="font-size:10px;color:var(--muted);">[${s.source}, Chunk ${s.chunkIndex}]</span>`
+        ).join(' ');
+
+        const avgScore = results.reduce((s, r) => s + r.score, 0) / results.length;
+        const confidence = Math.min(95, Math.round(avgScore * 120 + answerParts.length * 5));
+        const sources = [...new Map(results.map(r => [r.docId, { name: r.docName, score: r.score }])).values()];
+
+        return { text: answerText, confidence, sources };
+    }
+}
+
+// ======================================================
+// STEP 5: GLOBAL INSTANCES
+// Processor, VectorStore, AnswerGenerator banao
+// ======================================================
+const processor = new DocumentProcessor();
+const store = new VectorStore();
+const generator = new AnswerGenerator();
+const documents = new Map(); // docId -> document object
+
+// Pipeline state
+const PIPELINE_STEPS = [
+    { id: 'upload', label: 'Upload', icon: 'fa-cloud-arrow-up' },
+    { id: 'parse', label: 'Parse', icon: 'fa-file-lines' },
+    { id: 'chunk', label: 'Chunk', icon: 'fa-scissors' },
+    { id: 'vectorize', label: 'Vectorize', icon: 'fa-vector-square' },
+    { id: 'store', label: 'Store', icon: 'fa-database' },
+    { id: 'query', label: 'Query', icon: 'fa-magnifying-glass' },
+    { id: 'retrieve', label: 'Retrieve', icon: 'fa-puzzle-piece' },
+    { id: 'answer', label: 'Answer', icon: 'fa-message' }
+];
+let pipelineState = {}; // stepId -> 'idle' | 'active' | 'done'
+
+// ======================================================
+// STEP 6: DOCUMENT UPLOAD HANDLERS
+// ======================================================
+
+// Drag & Drop setup
+const dropZone = document.getElementById('dropZone');
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    handleFiles(e.dataTransfer.files);
+});
+
+// Files handle karo
+async function handleFiles(files) {
+    for (const file of files) {
+        await uploadFile(file);
+    }
+}
+
+// Single file upload process
+async function uploadFile(file) {
+    const ext = file.name.split('.').pop().toLowerCase();
+    if (!['txt', 'md', 'csv', 'pdf'].includes(ext)) {
+        toast(`Unsupported file type: .${ext}`, 'var(--red)');
+        addLog('err', `Unsupported file type: .${ext} — ${file.name}`);
+        return;
+    }
+
+    setPipeline('upload', 'active');
+    addLog('proc', `Uploading: ${file.name} (${formatSize(file.size)})`);
+    setStatus('Processing...');
+    await delay(300);
+
+    try {
+        // Parse
+        setPipeline('parse', 'active');
+        setPipeline('upload', 'done');
+        addLog('proc', `Parsing ${file.name}...`);
+        const doc = await processor.parseFile(file);
+
+        if (doc.text.length < 20) {
+            throw new Error('Document too short or empty');
+        }
+
+        addLog('proc', `Parsed: ${doc.text.length} chars, ${doc.text.split(/\s+/).length} words`);
+        await delay(200);
+
+        // Chunk
+        setPipeline('chunk', 'active');
+        setPipeline('parse', 'done');
+        addLog('proc', `Chunking ${file.name}...`);
+        const chunks = processor.chunkText(doc);
+        addLog('store', `Created ${chunks.length} chunks from ${file.name}`);
+        await delay(200);
+
+        // Vectorize & Store
+        setPipeline('vectorize', 'active');
+        setPipeline('chunk', 'done');
+        addLog('proc', `Computing TF-IDF vectors for ${chunks.length} chunks...`);
+
+        // Document store mein add karo
+        documents.set(doc.id, doc);
+        // Vector store mein chunks add karo
+        store.addChunks(chunks);
+
+        setPipeline('vectorize', 'done');
+        setPipeline('store', 'done');
+        addLog('store', `Vector store: ${store.getStats().totalChunks} chunks, ${store.getStats().vocabSize} vocab terms`);
+
+        // UI update
+        renderDocLibrary();
+        renderVectorStore();
+        renderStats();
+        toast(`"${file.name}" added — ${chunks.length} chunks`, 'var(--teal)');
+        setStatus('Ready');
+
+    } catch (e) {
+        addLog('err', `Error: ${e.message}`);
+        toast(`Error: ${e.message}`, 'var(--red)');
+        setStatus('Ready');
+    }
+}
+
+// Pasted text ko document mein add karo
+async function addPastedText() {
+    const text = document.getElementById('pasteArea').value.trim();
+    if (text.length < 20) {
+        toast('Please paste at least 20 characters of text.', 'var(--red)');
+        return;
+    }
+
+    const doc = {
+        id: 'doc_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+        name: 'Pasted Text ' + new Date().toLocaleTimeString(),
+        type: 'text',
+        size: text.length,
+        text: text,
+        addedAt: Date.now()
+    };
+
+    setPipeline('upload', 'active');
+    setPipeline('parse', 'active');
+    addLog('proc', `Processing pasted text (${text.length} chars)...`);
+    setStatus('Processing...');
+    await delay(200);
+
+    setPipeline('upload', 'done');
+    setPipeline('parse', 'done');
+    setPipeline('chunk', 'active');
+
+    const chunks = processor.chunkText(doc);
+    addLog('store', `Created ${chunks.length} chunks from pasted text`);
+    await delay(150);
+
+    setPipeline('chunk', 'done');
+    setPipeline('vectorize', 'active');
+
+    documents.set(doc.id, doc);
+    store.addChunks(chunks);
+
+    setPipeline('vectorize', 'done');
+    setPipeline('store', 'done');
+    addLog('store', `Vector store: ${store.getStats().totalChunks} chunks, ${store.getStats().vocabSize} vocab terms`);
+
+    document.getElementById('pasteArea').value = '';
+    renderDocLibrary();
+    renderVectorStore();
+    renderStats();
+    toast(`Pasted text added — ${chunks.length} chunks`, 'var(--teal)');
+    setStatus('Ready');
+}
+
+// ======================================================
+// STEP 7: SAMPLE DOCUMENTS
+// Built-in articles jo one-click mein add ho sakte hain
+// ======================================================
+const SAMPLES = {
+    ai: {
+        name: 'Artificial Intelligence Overview.txt',
+        text: `Artificial intelligence (AI) is the simulation of human intelligence processes by computer systems. These processes include learning, reasoning, problem-solving, perception, and language understanding. AI has become one of the most transformative technologies of the 21st century.
+
+Machine learning is a subset of AI that enables systems to learn and improve from experience without being explicitly programmed. It focuses on developing algorithms that can access data and use it to learn for themselves. The process of learning begins with observations or data, such as examples, direct experience, or instruction, in order to look for patterns in data and make better decisions in the future.
+
+Deep learning is a subset of machine learning that uses artificial neural networks with multiple layers to model and understand complex patterns in datasets. Deep learning architectures such as deep neural networks, recurrent neural networks, and convolutional neural networks have been applied to fields including computer vision, speech recognition, natural language processing, and robotics.
+
+Natural language processing (NLP) is a branch of AI that helps computers understand, interpret, and manipulate human language. NLP combines computational linguistics with statistical, machine learning, and deep learning models. These technologies enable computers to process human language in the form of text or voice data and understand its full meaning, including the speaker or writer's intent and sentiment.
+
+Computer vision is a field of AI that enables computers and systems to derive meaningful information from digital images, videos, and other visual inputs. If AI enables a computer to think, computer vision enables it to see. Computer vision uses convolutional neural networks to process pixel data and identify patterns, objects, and features in images.
+
+Reinforcement learning is a type of machine learning algorithm where an agent learns to behave in an environment by performing actions and seeing the results. The agent receives rewards for performing correctly and penalties for performing incorrectly. The agent learns without intervention from a human by maximizing its reward and minimizing its penalty.
+
+The ethical implications of AI are significant and wide-ranging. Concerns include job displacement due to automation, bias in AI algorithms, privacy issues with data collection, and the potential for autonomous weapons. Responsible AI development requires addressing these concerns through transparency, fairness, accountability, and robust governance frameworks.`
+    },
+    climate: {
+        name: 'Climate Science Basics.txt',
+        text: `Climate change refers to long-term shifts in temperatures and weather patterns. These shifts may be natural, but since the 1800s, human activities have been the main driver of climate change, primarily due to the burning of fossil fuels like coal, oil, and gas, which produces heat-trapping greenhouse gases.
+
+The greenhouse effect is the process by which radiation from a planet's atmosphere warms the planet's surface to a temperature above what it would be without its atmosphere. Earth's natural greenhouse effect is critical to supporting life. Human activities, mainly the burning of fossil fuels and clearing of forests, have strengthened the greenhouse effect and caused global warming.
+
+Ocean acidification is the ongoing decrease in the pH level of the Earth's oceans, caused by the uptake of carbon dioxide from the atmosphere. The ocean absorbs about 30% of the CO2 that is released in the atmosphere, and as levels of atmospheric CO2 increase, so do the levels in the ocean. This acidification threatens marine ecosystems, particularly coral reefs and shellfish.
+
+Sea level rise is caused primarily by two factors related to global warming: the added water from melting ice sheets and glaciers, and the expansion of seawater as it warms. Since 1880, the global sea level has risen about 21 centimeters. By 2100, sea level is projected to rise by another 30 to 120 centimeters depending on emission scenarios.
+
+Extreme weather events are becoming more frequent and intense due to climate change. Heat waves, heavy rainfall, droughts, and tropical cyclones have all shown connections to a warming climate. The frequency of extreme heat events has tripled compared to the pre-industrial era, and heavy precipitation events have increased in most regions.
+
+Climate mitigation refers to efforts to reduce or prevent emission of greenhouse gases. Mitigation strategies include transitioning to renewable energy sources like solar and wind, improving energy efficiency, expanding forests and other sinks, and developing carbon capture technologies. The Paris Agreement aims to limit global warming to well below 2 degrees Celsius above pre-industrial levels.
+
+Climate adaptation involves adjusting to current or expected climate change and its effects. Adaptation strategies include building flood defenses, developing drought-resistant crops, improving early warning systems for extreme weather, and redesigning urban areas to handle heat and flooding. Both mitigation and adaptation are necessary to address the full scope of climate change impacts.`
+    },
+    space: {
+        name: 'Space Exploration Guide.txt',
+        text: `Space exploration is the use of astronomy and space technology to explore outer space. Physical exploration is conducted by both robotic spacecraft and human spaceflight. Space exploration has led to numerous discoveries about our solar system, galaxy, and the universe beyond.
+
+The Moon is the closest celestial body to Earth and has been the primary target of early space exploration. The Apollo program landed twelve humans on the Moon between 1969 and 1972. These missions returned 382 kilograms of lunar samples and provided invaluable scientific data about the Moon's composition, geology, and history.
+
+Mars exploration has become a major focus of space agencies worldwide. Multiple rovers including Curiosity and Perseverance have explored the Martian surface, searching for signs of past or present life. Mars is considered the most habitable planet in our solar system besides Earth, with evidence of ancient water flows and seasonal methane emissions.
+
+The International Space Station (ISS) is a multinational collaborative project and the largest modular space station in low Earth orbit. It serves as a microgravity and space environment research laboratory where scientific experiments are conducted in astrobiology, astronomy, meteorology, physics, and other fields. The ISS has been continuously occupied since November 2000.
+
+Space telescopes like Hubble and James Webb have revolutionized our understanding of the universe. The Hubble Space Telescope has made over 1.5 million observations since its launch in 1990. The James Webb Space Telescope, launched in 2021, observes in infrared wavelengths and can see objects farther and older than any previous telescope.
+
+Asteroid mining is the exploitation of raw materials from asteroids and other minor planets, including near-Earth objects. Minerals and volatiles could be mined from an asteroid to provide space construction material, extract water and oxygen for life support, and produce hydrogen and oxygen for rocket fuel. Asteroids contain valuable resources including platinum group metals.
+
+The future of space exploration includes plans for lunar bases under the Artemis program, crewed missions to Mars in the 2030s, and potential missions to the outer planets. Private companies like SpaceX and Blue Origin are developing reusable rockets that dramatically reduce launch costs. These advancements are making space more accessible than ever before.`
+    }
+};
+
+async function addSample(key) {
+    const sample = SAMPLES[key];
+    const blob = new Blob([sample.text], { type: 'text/plain' });
+    const file = new File([blob], sample.name, { type: 'text/plain' });
+    await uploadFile(file);
+}
+
+// ======================================================
+// STEP 8: QUERY EXECUTION
+// User ka question process karo, context retrieve karo,
+// answer generate karo
+// ======================================================
+async function runQuery() {
+    const query = document.getElementById('queryInput').value.trim();
+    if (!query) {
+        toast('Please enter a question.', 'var(--red)');
+        document.getElementById('queryInput').focus();
+        return;
+    }
+    if (store.chunks.size === 0) {
+        toast('Upload some documents first!', 'var(--red)');
+        return;
+    }
+
+    const btn = document.getElementById('queryBtn');
+    btn.disabled = true;
+
+    // Pipeline update
+    setPipeline('query', 'active');
+    addLog('search', `Query: "${query}"`);
+    setStatus('Searching...');
+    await delay(300);
+
+    // Vectorize query aur search karo
+    addLog('search', `Vectorizing query... (${store.vocabulary.size} vocab terms)`);
+    await delay(200);
+
+    const results = store.search(query, 5);
+    addLog('search', `Found ${results.length} relevant chunks (cosine similarity)`);
+
+    setPipeline('query', 'done');
+    setPipeline('retrieve', 'active');
+    await delay(200);
+
+    // Results render karo
+    renderRetrieved(results);
+    setPipeline('retrieve', 'done');
+
+    // Answer generate karo
+    setPipeline('answer', 'active');
+    addLog('ans', `Generating contextual answer from ${results.length} sources...`);
+    setStatus('Generating answer...');
+    await delay(500);
+
+    const answer = generator.generate(query, results);
+    renderAnswer(answer, query);
+    setPipeline('answer', 'done');
+    addLog('ans', `Answer generated — confidence: ${answer.confidence}%, sources: ${answer.sources.length}`);
+
+    btn.disabled = false;
+    setStatus('Ready');
+    renderStats();
+}
+
+function setQuery(q) {
+    document.getElementById('queryInput').value = q;
+}
+
+// ======================================================
+// STEP 9: UI RENDERING FUNCTIONS
+// ======================================================
+
+// Document Library render karo — uploaded files with content
+function renderDocLibrary() {
+    const el = document.getElementById('docLibrary');
+    if (documents.size === 0) {
+        el.innerHTML = `<div style="text-align:center;padding:30px;color:var(--muted);font-size:13px">
+            <i class="fas fa-folder-plus" style="font-size:24px;margin-bottom:8px;display:block;opacity:.3"></i>
+            No documents uploaded yet</div>`;
+        return;
+    }
+
+    el.innerHTML = [...documents.values()].map(doc => {
+        const chunks = [...store.chunks.values()].filter(c => c.docId === doc.id);
+        const icon = doc.type === 'pdf' ? 'fa-file-pdf' : doc.type === 'csv' ? 'fa-file-csv' : 'fa-file-lines';
+        const iconColor = doc.type === 'pdf' ? 'var(--red)' : doc.type === 'csv' ? 'var(--teal)' : 'var(--accent)';
+        return `
+        <div class="file-card" id="fc_${doc.id}">
+            <div style="padding:14px 16px;display:flex;align-items:center;gap:12px;cursor:pointer" onclick="toggleDocContent('${doc.id}')">
+                <div style="width:40px;height:40px;border-radius:10px;background:${iconColor}18;display:flex;align-items:center;justify-content:center;flex-shrink:0">
+                    <i class="fas ${icon}" style="color:${iconColor};font-size:16px"></i>
+                </div>
+                <div style="flex:1;min-width:0">
+                    <div style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${doc.name}</div>
+                    <div style="font-size:11px;color:var(--muted);margin-top:2px">${formatSize(doc.size)} &middot; ${doc.text.split(/\s+/).length} words &middot; ${chunks.length} chunks</div>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px">
+                    <i class="fas fa-chevron-down" id="chevron_${doc.id}" style="font-size:12px;color:var(--muted);transition:transform .3s"></i>
+                    <button class="btn-o" onclick="event.stopPropagation();removeDoc('${doc.id}')" style="padding:4px 8px;font-size:10px;color:var(--red);border-color:rgba(239,68,68,.3)">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="file-content" id="content_${doc.id}">
+                <div style="padding:0 16px 16px">
+                    <!-- Full Text -->
+                    <div style="margin-bottom:12px">
+                        <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-bottom:6px">Full Text</div>
+                        <div style="max-height:200px;overflow-y:auto;padding:10px 12px;background:var(--bg);border-radius:8px;font-size:12px;line-height:1.7;color:var(--fg);opacity:.85">${escapeHtml(doc.text.substring(0, 2000))}${doc.text.length > 2000 ? '...' : ''}</div>
+                    </div>
+                    <!-- Chunks -->
+                    <div>
+                        <div style="font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin-bottom:6px">Chunks (${chunks.length})</div>
+                        <div style="display:flex;flex-direction:column;gap:6px">
+                            ${chunks.map(c => {
+                                const topTerms = store.getTopTerms(c.id, 4);
+                                return `<div style="padding:8px 10px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent)">
+                                    <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+                                        <span style="font-size:10px;font-weight:600;color:var(--accent)">Chunk ${c.index}</span>
+                                        <span style="font-size:10px;color:var(--muted)">${c.wordCount} words</span>
+                                    </div>
+                                    <div style="font-size:11px;color:var(--fg);opacity:.7;line-height:1.5;margin-bottom:4px">${escapeHtml(c.text.substring(0, 120))}...</div>
+                                    <div style="display:flex;gap:3px;flex-wrap:wrap">${topTerms.map(t => `<span class="chunk-tag">${t.term}</span>`).join('')}</div>
+                                </div>`;
+                            }).join('')}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>`;
+    }).join('');
+}
+
+// Document content toggle
+function toggleDocContent(docId) {
+    const content = document.getElementById('content_' + docId);
+    const chevron = document.getElementById('chevron_' + docId);
+    if (content.classList.contains('open')) {
+        content.classList.remove('open');
+        chevron.style.transform = 'rotate(0deg)';
+    } else {
+        content.classList.add('open');
+        chevron.style.transform = 'rotate(180deg)';
+    }
+}
+
+// Document remove karo
+function removeDoc(docId) {
+    const doc = documents.get(docId);
+    if (!doc) return;
+    store.removeDoc(docId);
+    documents.delete(docId);
+    renderDocLibrary();
+    renderVectorStore();
+    renderStats();
+    addLog('proc', `Removed document: ${doc.name}`);
+    toast(`"${doc.name}" removed`, 'var(--accent)');
+}
+
+// Vector Store view render karo
+function renderVectorStore() {
+    const el = document.getElementById('vectorStoreView');
+    const stats = store.getStats();
+
+    if (stats.totalChunks === 0) {
+        el.innerHTML = `<div style="text-align:center;padding:20px;color:var(--muted);font-size:13px">
+            <i class="fas fa-cubes" style="font-size:24px;margin-bottom:8px;display:block;opacity:.3"></i>
+            Vector store is empty — upload documents to populate</div>`;
+        return;
+    }
+
+    // Top chunk list
+    const chunkList = [...store.chunks.values()].slice(0, 20); // Show max 20
+    el.innerHTML = `
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px">
+            <div style="padding:10px;background:var(--card2);border-radius:8px;text-align:center">
+                <div style="font-size:18px;font-weight:800;color:var(--accent)">${stats.totalChunks}</div>
+                <div style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px">Chunks</div>
+            </div>
+            <div style="padding:10px;background:var(--card2);border-radius:8px;text-align:center">
+                <div style="font-size:18px;font-weight:800;color:var(--cyan)">${stats.vocabSize}</div>
+                <div style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px">Vocab</div>
+            </div>
+            <div style="padding:10px;background:var(--card2);border-radius:8px;text-align:center">
+                <div style="font-size:18px;font-weight:800;color:var(--teal)">${stats.totalDocs}</div>
+                <div style="font-size:9px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px">Docs</div>
+            </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+            ${chunkList.map(c => {
+                const topTerms = store.getTopTerms(c.id, 3);
+                return `<div style="padding:8px 10px;background:var(--card2);border-radius:8px;display:flex;align-items:flex-start;gap:10px">
+                    <div style="font-size:10px;font-weight:700;color:var(--cyan);min-width:20px">#${c.index}</div>
+                    <div style="flex:1;min-width:0">
+                        <div style="font-size:11px;color:var(--fg);opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(c.text.substring(0, 80))}</div>
+                        <div style="display:flex;gap:3px;margin-top:3px;flex-wrap:wrap">
+                            <span style="font-size:9px;color:var(--muted)">${c.docName}</span>
+                            <span style="font-size:9px;color:var(--muted)">&middot; ${c.wordCount}w</span>
+                            ${topTerms.map(t => `<span class="chunk-tag" style="font-size:9px;padding:1px 5px">${t.term}</span>`).join('')}
+                        </div>
+                    </div>
+                </div>`;
+            }).join('')}
+            ${store.chunks.size > 20 ? `<div style="text-align:center;font-size:11px;color:var(--muted);padding:6px">... and ${store.chunks.size - 20} more chunks</div>` : ''}
+        </div>
+    `;
+}
+
+// Retrieved context render karo
+function renderRetrieved(results) {
+    const el = document.getElementById('retrievedCtx');
+    if (results.length === 0) {
+        el.innerHTML = `<div style="text-align:center;padding:20px;color:var(--muted);font-size:13px">
+            No relevant chunks found. Try a different query or upload more documents.</div>`;
+        return;
+    }
+
+    el.innerHTML = results.map((r, i) => {
+        const pct = Math.round(r.score * 100);
+        const barColor = pct > 60 ? 'var(--teal)' : pct > 30 ? 'var(--accent)' : 'var(--muted)';
+        return `<div style="padding:12px 14px;background:var(--card2);border-radius:10px;border-left:3px solid ${barColor};animation:slideUp .3s ease-out both;animation-delay:${i * 0.08}s">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+                <div style="display:flex;align-items:center;gap:6px">
+                    <span style="font-size:10px;font-weight:700;color:${barColor}">Result ${i + 1}</span>
+                    <span style="font-size:10px;color:var(--muted)">${r.docName} &middot; Chunk ${r.index}</span>
+                </div>
+                <span style="font-size:11px;font-weight:700;color:${barColor}">${pct}%</span>
+            </div>
+            <div class="rel-bar" style="margin-bottom:8px"><div class="rel-fill" style="width:${pct}%;background:${barColor}"></div></div>
+            <div style="font-size:12px;line-height:1.6;color:var(--fg);opacity:.85">${escapeHtml(r.text.substring(0, 250))}${r.text.length > 250 ? '...' : ''}</div>
+            <div style="display:flex;gap:3px;margin-top:6px;flex-wrap:wrap">
+                ${r.topTerms.map(t => `<span class="chunk-tag">${t.term} <span style="opacity:.5">${t.weight.toFixed(3)}</span></span>`).join('')}
+            </div>
+        </div>`;
+    }).join('');
+}
+
+// Answer render karo
+function renderAnswer(answer, query) {
+    const el = document.getElementById('answerBox');
+    const confColor = answer.confidence > 60 ? 'var(--teal)' : answer.confidence > 30 ? 'var(--accent)' : 'var(--red)';
+
+    el.innerHTML = `
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
+            <div style="width:36px;height:36px;border-radius:10px;background:var(--purple)18;display:flex;align-items:center;justify-content:center">
+                <i class="fas fa-message" style="color:var(--purple);font-size:14px"></i>
+            </div>
+            <div style="flex:1">
+                <div style="font-size:12px;font-weight:600">Contextual Answer</div>
+                <div style="font-size:10px;color:var(--muted)">Based on ${answer.sources.length} source(s)</div>
+            </div>
+            <div style="padding:4px 10px;border-radius:8px;background:${confColor}18;font-size:12px;font-weight:700;color:${confColor}">
+                ${answer.confidence}% conf.
+            </div>
+        </div>
+        <div style="padding:14px 16px;background:var(--card2);border-radius:10px;font-size:13px;line-height:1.8;border-left:3px solid var(--purple)">
+            ${answer.text}
+        </div>
+        ${answer.sources.length > 0 ? `
+        <div style="margin-top:10px;display:flex;flex-wrap:wrap;gap:6px">
+            <span style="font-size:10px;color:var(--muted);font-weight:600">Sources:</span>
+            ${answer.sources.map(s => `<span style="font-size:10px;padding:3px 8px;border-radius:6px;background:var(--cyan)18;color:var(--cyan);border:1px solid var(--cyan)30">
+                <i class="fas fa-file-lines" style="margin-right:3px"></i>${s.name} (${Math.round(s.score * 100)}%)
+            </span>`).join('')}
+        </div>` : ''}
+        <div style="margin-top:8px;font-size:10px;color:var(--muted);font-style:italic">
+            Query: "${escapeHtml(query)}"
+        </div>
+    `;
+}
+
+// Pipeline bar render karo
+function renderPipeline() {
+    const el = document.getElementById('pipelineBar');
+    el.innerHTML = PIPELINE_STEPS.map((step, i) => {
+        const state = pipelineState[step.id] || 'idle';
+        const stateClass = state === 'active' ? 'active' : state === 'done' ? 'done' : '';
+        const line = i < PIPELINE_STEPS.length - 1;
+        const lineDone = line && (pipelineState[PIPELINE_STEPS[i + 1].id] === 'active' || pipelineState[PIPELINE_STEPS[i + 1].id] === 'done' || state === 'done');
+
+        return `
+            ${i > 0 ? `<div class="pipe-line${lineDone ? ' done' : ''}"></div>` : ''}
+            <div class="pipe-step ${stateClass}">
+                <div class="pipe-icon">
+                    ${state === 'done' ? '<i class="fas fa-check"></i>' : `<i class="fas ${step.icon}"></i>`}
+                </div>
+                <div class="pipe-label">${step.label}</div>
+            </div>
+        `;
+    }).join('');
+}
+
+function setPipeline(stepId, state) {
+    pipelineState[stepId] = state;
+    renderPipeline();
+}
+
+// Stats bar render karo
+function renderStats() {
+    const stats = store.getStats();
+    const el = document.getElementById('statsBar');
+    const items = [
+        { label: 'Documents', value: stats.totalDocs, icon: 'fa-file-lines', color: 'var(--accent)' },
+        { label: 'Chunks', value: stats.totalChunks, icon: 'fa-scissors', color: 'var(--cyan)' },
+        { label: 'Vocabulary', value: stats.vocabSize, icon: 'fa-font', color: 'var(--purple)' },
+        { label: 'Avg Chunk Size', value: stats.totalChunks > 0 ? Math.round([...store.chunks.values()].reduce((s, c) => s + c.wordCount, 0) / stats.totalChunks) + 'w' : '0w', icon: 'fa-ruler', color: 'var(--teal)' },
+        { label: 'Status', value: 'Ready', icon: 'fa-circle-check', color: 'var(--teal)' }
+    ];
+
+    el.innerHTML = items.map(s => `
+        <div class="crd" style="padding:12px 14px">
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
+                <i class="fas ${s.icon}" style="color:${s.color};font-size:11px"></i>
+                <span style="font-size:9px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px">${s.label}</span>
+            </div>
+            <div style="font-size:18px;font-weight:800;letter-spacing:-1px;color:${s.color}">${s.value}</div>
+        </div>
+    `).join('');
+}
+
+// ======================================================
+// STEP 10: HELPER FUNCTIONS
+// ======================================================
+
+function delay(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+function addLog(type, msg) {
+    const box = document.getElementById('logBox');
+    const colors = { proc: 'var(--accent)', store: 'var(--teal)', search: 'var(--cyan)', ans: 'var(--purple)', err: 'var(--red)', info: 'var(--muted)' };
+    const labels = { proc: 'PROC', store: 'STORE', search: 'SEARCH', ans: 'ANS', err: 'ERR', info: 'SYS' };
+    const line = document.createElement('div');
+    line.className = `logln l-${type}`;
+    const t = new Date().toLocaleTimeString('en-US', { hour12: false });
+    line.innerHTML = `<span style="color:var(--muted);font-size:9px">${t}</span> <span style="color:${colors[type]};font-weight:600">[${labels[type]}]</span> ${msg}`;
+    box.appendChild(line);
+    box.scrollTop = box.scrollHeight;
+}
+
+function setStatus(text) {
+    const el = document.getElementById('ragStatus');
+    const color = text === 'Ready' ? 'var(--accent)' : 'var(--cyan)';
+    el.style.background = color + '18';
+    el.style.color = color;
+    el.innerHTML = `<span style="width:6px;height:6px;border-radius:50%;background:${color};${text !== 'Ready' ? 'animation:spin 1s linear infinite' : ''}"></span> ${text}`;
+}
+
+function toast(msg, color) {
+    const box = document.getElementById('tbox');
+    const item = document.createElement('div');
+    item.className = 'titem';
+    item.innerHTML = `<div style="width:7px;height:7px;border-radius:50%;background:${color};flex-shrink:0"></div>${msg}`;
+    box.appendChild(item);
+    setTimeout(() => { item.classList.add('out'); setTimeout(() => item.remove(), 300); }, 3500);
+}
+
+function formatSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / 1048576).toFixed(1) + ' MB';
+}
+
+function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+}
+
+function resetAll() {
+    documents.clear();
+    store.chunks.clear();
+    store.vectors.clear();
+    store.vocabulary.clear();
+    store.vocabList = [];
+    store.docFreq.clear();
+    store.docIds.clear();
+    store.totalDocs = 0;
+    pipelineState = {};
+
+    renderDocLibrary();
+    renderVectorStore();
+    renderStats();
+    renderPipeline();
+
+    document.getElementById('retrievedCtx').innerHTML = `<div style="text-align:center;padding:20px;color:var(--muted);font-size:13px">
+        <i class="fas fa-puzzle-piece" style="font-size:22px;margin-bottom:6px;display:block;opacity:.3"></i>
+        Ask a question to retrieve relevant context</div>`;
+    document.getElementById('answerBox').innerHTML = `<div style="text-align:center;padding:20px;color:var(--muted);font-size:13px">
+        <i class="fas fa-lightbulb" style="font-size:22px;margin-bottom:6px;display:block;opacity:.3"></i>
+        Answer will appear here after search</div>`;
+    document.getElementById('logBox').innerHTML = `<div class="logln l-info">
+        <span style="color:var(--muted)">[SYS]</span> RAG Assistant reset. Upload documents to begin.</div>`;
+
+    setStatus('Ready');
+    toast('RAG Assistant reset complete.', 'var(--accent)');
+}
+
+// Enter key se query run karo
+document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && document.activeElement.id === 'queryInput') runQuery();
+});
+
+// ======================================================
+// STEP 11: BACKGROUND PARTICLES (Visual Depth)
+// ======================================================
+const bgC = document.createElement('canvas');
+bgC.style.cssText = 'position:fixed;inset:0;z-index:0;pointer-events:none';
+document.body.prepend(bgC);
+const bgX = bgC.getContext('2d');
+let pts = [];
+
+function initPts() {
+    bgC.width = window.innerWidth; bgC.height = window.innerHeight;
+    pts = [];
+    const n = Math.floor((bgC.width * bgC.height) / 20000);
+    for (let i = 0; i < n; i++) {
+        pts.push({
+            x: Math.random() * bgC.width, y: Math.random() * bgC.height,
+            r: .4 + Math.random() * 1, dx: (Math.random() - .5) * .25, dy: (Math.random() - .5) * .18,
+            a: .08 + Math.random() * .18
+        });
+    }
+}
+
+function drawPts() {
+    bgX.clearRect(0, 0, bgC.width, bgC.height);
+    pts.forEach(p => {
+        p.x += p.dx; p.y += p.dy;
+        if (p.x < 0) p.x = bgC.width; if (p.x > bgC.width) p.x = 0;
+        if (p.y < 0) p.y = bgC.height; if (p.y > bgC.height) p.y = 0;
+        bgX.beginPath();
+        bgX.arc(p.x, p.y, Math.max(.3, p.r), 0, Math.PI * 2);
+        bgX.fillStyle = `rgba(240,180,41,${p.a})`;
+        bgX.fill();
+    });
+    for (let i = 0; i < pts.length; i++) {
+        for (let j = i + 1; j < pts.length; j++) {
+            const dx = pts[i].x - pts[j].x, dy = pts[i].y - pts[j].y;
+            const d = Math.sqrt(dx * dx + dy * dy);
+            if (d < 90) {
+                bgX.beginPath();
+                bgX.moveTo(pts[i].x, pts[i].y);
+                bgX.lineTo(pts[j].x, pts[j].y);
+                bgX.strokeStyle = `rgba(240,180,41,${.03 * (1 - d / 90)})`;
+                bgX.lineWidth = .5;
+                bgX.stroke();
+            }
+        }
+    }
+    requestAnimationFrame(drawPts);
+}
+
+// ======================================================
+// INITIALIZATION
+// ======================================================
+window.addEventListener('load', () => {
+    renderPipeline();
+    renderStats();
+    initPts();
+    drawPts();
+});
+window.addEventListener('resize', initPts);
+</script>
+</body>
+</html>
